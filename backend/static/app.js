@@ -1783,15 +1783,7 @@ var ICONS = {
           return '<article class="workspace-item"><span class="workspace-logo">' + icon("workspace") + "</span>" +
             "<div><h3>" + esc(titleCase(i.stack_name)) + " workspace" + attachedTag + planTag + updBadge(i) + updateChip(i) + runnerBadge(i) + unverifiedBadge(i) + "</h3><p>" + esc(i.domain) + "<br>Env " + esc(i.environment_name || i.environment_id) + " · Port " + esc(i.port) + (i.managed === 0 ? " · password unchanged" : "") + "</p></div>" +
             badge + '<button class="button secondary small-btn" data-action="workspace-actions" data-id="' + i.id + '" data-name="' + esc(i.stack_name) + '">Actions</button>' +
-              '<div class="wi-actions">' +
-              '<button class="button secondary small-btn" data-action="admin-backup" data-id="' + i.id + '">' + icon("archive") + " Back up</button>" +
-              '<button class="button secondary small-btn" data-action="admin-update-image" data-id="' + i.id + '"' + updDisabled(i) + '>' + icon("refresh") + (state.instUpdating[i.id] ? " Updating..." : " Update n8n") + "</button>" +
-              '<button class="button secondary small-btn" data-action="admin-restart" data-id="' + i.id + '"' + (state.instRestarting[i.id] ? " disabled" : "") + '>' + icon("refresh") + (state.instRestarting[i.id] ? " Restarting..." : " Restart") + "</button>" +
-              '<button class="button secondary small-btn" data-action="admin-switch-plan" data-id="' + i.id + '" data-plan="' + (i.plan === "b" ? "a" : "b") + '">' + icon(i.plan === "b" ? "arrow" : "spark") + (i.plan === "b" ? " Downgrade to standard" : " Upgrade to Plus") + "</button>" +
-              '<button class="button secondary small-btn" data-action="runner-toggle" data-id="' + i.id + '"' + runDisabled(i) + '>' + icon(i.python_runner ? "close" : "spark") + (state.runnerBusy[i.id] ? (i.python_runner ? " Removing..." : " Attaching...") : (i.python_runner ? " Remove Python" : " Attach Python")) + "</button>" +
-              '<button class="button secondary small-btn" data-action="sandbox-toggle" data-id="' + i.id + '"' + sandboxDisabled(i) + '>' + icon(i.ai_sandbox ? "close" : "spark") + (state.sandboxBusy[i.id] ? (i.ai_sandbox ? " Removing..." : " Attaching...") : (i.ai_sandbox ? " Remove AI sandbox" : " Attach AI sandbox")) + "</button>" +
-              '<button class="button secondary small-btn" data-action="unverified-toggle" data-id="' + i.id + '"' + unverifiedDisabled(i) + '>' + icon("workspace") + unverifiedLabel(i) + "</button>" +
-              "</div></article>";
+              "</article>";
         }).join("") : (wsKnown
               ? '<div class="empty-state" style="min-height:200px"><div><h3>No workspaces yet</h3><p class="muted">The customer has not provisioned a workspace.</p></div></div>'
               : '<div class="empty-state" style="min-height:200px" role="status" aria-live="polite"><div><h3>Loading workspaces...</h3><p class="muted">Checking what workspaces this account has.</p></div></div>')) +
@@ -2502,7 +2494,7 @@ var ICONS = {
     var domain = inst ? inst.domain : "";
     showModal(modalHeader("Workspace actions") +
       "<p class=\"muted\">" + esc(name) + ", " + esc(domain) + "</p>" +
-      '<div class="grid">' +
+      '<div class="grid action-stack">' +
       (inst && inst.locked
         ? '<button class="button secondary" data-action="unlock-workspace" data-id="' + inst.id + '">' + icon("check") + " Switch workspace on</button>"
         : '<button class="button secondary" data-action="lock-workspace" data-id="' + inst.id + '">' + icon("warning") + " Switch workspace off</button>") +
@@ -2512,6 +2504,7 @@ var ICONS = {
       '<button class="button secondary" data-action="admin-backup" data-id="' + inst.id + '">' + icon("archive") + " Back up</button>" +
       (inst ? '<button class="button secondary" data-action="admin-update-image" data-id="' + inst.id + '"' + updDisabled(inst) + '>' + icon("refresh") + (state.instUpdating[inst.id] ? " Updating..." : " Update n8n") + "</button>" : "") +
       (inst ? '<button class="button secondary" data-action="admin-restart" data-id="' + inst.id + '"' + (state.instRestarting[inst.id] ? " disabled" : "") + '>' + icon("refresh") + (state.instRestarting[inst.id] ? " Restarting..." : " Restart") + "</button>" : "") +
+      (inst ? '<button class="button secondary" data-action="admin-switch-plan" data-id="' + inst.id + '" data-plan="' + (inst.plan === "b" ? "a" : "b") + '">' + icon(inst.plan === "b" ? "arrow" : "spark") + (inst.plan === "b" ? " Downgrade to standard" : " Upgrade to Plus") + "</button>" : "") +
       (inst ? '<button class="button secondary" data-action="runner-toggle" data-id="' + inst.id + '"' + runDisabled(inst) + '>' + icon(inst.python_runner ? "close" : "spark") + (inst.python_runner ? " Remove Python runner" : " Attach Python runner") + "</button>" : "") +
       (inst ? '<button class="button secondary" data-action="sandbox-toggle" data-id="' + inst.id + '"' + sandboxDisabled(inst) + '>' + icon(inst.ai_sandbox ? "close" : "spark") + (inst.ai_sandbox ? " Remove AI sandbox" : " Attach AI sandbox") + "</button>" : "") +
       (inst ? '<button class="button secondary" data-action="unverified-toggle" data-id="' + inst.id + '"' + unverifiedDisabled(inst) + '>' + icon("workspace") + (inst.allow_unverified_nodes ? " Block open packages" : " Allow open packages") + "</button>" : "") +

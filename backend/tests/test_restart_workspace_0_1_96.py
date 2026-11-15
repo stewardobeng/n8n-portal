@@ -202,7 +202,10 @@ def test_the_buttons_are_wired_in_the_ui(r_db):
     js = (pathlib.Path(__file__).resolve().parents[1] / "static" / "app.js").read_text(encoding="utf-8")
     assert 'data-action="ws-restart"' in js, "the customer card needs a restart button"
     assert '"/me/instances/" + Number(act.dataset.id) + "/restart"' in js, "customer route wiring"
-    assert js.count('data-action="admin-restart"') >= 2, "admin list and workspace sheet both"
+    # 0.1.105 removed the card's bottom action row, so the admin Actions sheet is the only
+    # place an admin restart lives now; the assertion below pins exactly one, not "at least two".
+    assert js.count('data-action="admin-restart"') == 1, \
+        "admin restart lives in the Actions sheet only (the card row is gone)"
     assert '"/admin/instances/" + rid + "/restart"' in js, "admin route wiring"
     assert "instRestarting" in js, "the button must show it is working"
     # a restart is not an update: it must never be hidden behind the update permission,
