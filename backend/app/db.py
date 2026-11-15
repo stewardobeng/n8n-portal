@@ -226,6 +226,14 @@ def init_db(db_path: str | None = None) -> None:
             cur.execute("ALTER TABLE instances ADD COLUMN plan TEXT NOT NULL DEFAULT 'a'")
         except sqlite3.OperationalError:
             pass  # column already exists
+        # Migration: per-workspace switch for UNVERIFIED community nodes (0.1.104, Steward
+        # 2026-11-15). n8n v3 ships N8N_UNVERIFIED_PACKAGES_ENABLED=false, so a customer can
+        # only install packages from n8n's vetted registry until this is turned on. The column
+        # is the operator's INTENT; what the workspace really allows is read from the running
+        # container (app/services/community_nodes.py), never from this field.
+        ic_unv = [r[1] for r in cur.execute("PRAGMA table_info(instances)")]
+        if "allow_unverified_nodes" not in ic_unv:
+            cur.execute("ALTER TABLE instances ADD COLUMN allow_unverified_nodes INTEGER NOT NULL DEFAULT 0")
         # Migration: per-plan workspace quotas (0.1.68, Steward: quota is per
         # package). `quota` stays the LEGACY single number (fallback); quota_a
         # seeds from it, quota_b starts at its own 1.

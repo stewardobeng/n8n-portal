@@ -242,6 +242,11 @@ def build_stack_env(username: str, port: int, encryption_key: str,
         {"name": "N8N_BASIC_AUTH_ACTIVE", "value": "true"},
         {"name": "N8N_BASIC_AUTH_USER", "value": basic_auth_user},
         {"name": "N8N_BASIC_AUTH_PASSWORD", "value": basic_auth_password},
+        # n8n v3 ships N8N_UNVERIFIED_PACKAGES_ENABLED=false, which blocks installing any
+        # package outside n8n's vetted registry (verified 400 "not vetted for installation"),
+        # and that is the state a new workspace should start in. The admin turns it on per
+        # workspace afterwards; both compose templates read this variable.
+        {"name": "N8N_UNVERIFIED_PACKAGES_ENABLED", "value": "false"},
     ]
 
 

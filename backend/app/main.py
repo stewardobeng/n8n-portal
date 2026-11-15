@@ -37,6 +37,7 @@ from .services import account_security, passkeys, n8n_releases, python_runner, a
 from .services import update_queue
 from .services import plan_specs
 from .services import plan_switch
+from .services import community_nodes
 from .services import security_controls as sc
 from .services.admin_ops import AdminOpsError
 from .services.portainer_client import PortainerClient
@@ -247,6 +248,7 @@ class InstanceStatusOut(BaseModel):
     image: str = ""
     python_runner: int = 0
     ai_sandbox: int = 0   # 0.1.103: shared n8n AI sandbox attached to this workspace
+    allow_unverified_nodes: int = 0   # 0.1.104: recorded intent for the unverified-nodes switch
     plan: str = "a"   # this workspace's package: a GHS 300 | b GHS 500 Plus (0.1.70)
     error: Optional[str]
     created_at: int
@@ -434,6 +436,7 @@ def _instance_to_out(i) -> InstanceStatusOut:
         image=_row_get(i, "image", ""),
         python_runner=_row_get(i, "python_runner", 0),
         ai_sandbox=_row_get(i, "ai_sandbox", 0),
+        allow_unverified_nodes=_row_get(i, "allow_unverified_nodes", 0),
         plan=_row_get(i, "plan", "a") or "a",
         created_at=i["created_at"],
     )
@@ -2752,6 +2755,11 @@ class RunnerAttachIn(BaseModel):
     pass
 
 
+class UnverifiedNodesIn(BaseModel):
+    """Per-workspace switch for unverified community nodes (0.1.104)."""
+    enabled: bool
+
+
 def _runner_instance_or_404(instance_id: int):
     inst = db.get_instance(instance_id)
     if not inst:
@@ -2794,6 +2802,49 @@ def admin_detach_python_runner(instance_id: int):
         log.error("runner detach %s: %s", instance_id, e)
         raise HTTPException(502, f"Python runner detach failed: {e}")
     return {"ok": True, "instance_id": instance_id}
+
+
+@app.get("/api/v1/admin/instances/{instance_id}/community-nodes",
+         dependencies=[Depends(verify_admin)])
+def admin_community_nodes_state(instance_id: int):
+    """Unverified-community-nodes state for ONE workspace.
+
+    Reports the recorded intent, what the RUNNING container actually has, and whether the two
+    agree, plus the packages the workspace already has installed. n8n v3 blocks installing
+    anything outside its vetted registry until the switch is on, so the admin needs to see
+    which node a customer is missing before turning it on.
+    """
+    inst = _runner_instance_or_404(instance_id)
+    try:
+        state = community_nodes.state(inst)
+    except Exception as e:  # noqa: BLE001
+        log.warning("community nodes state %s: %s", instance_id, e)
+        state = {"instance_id": instance_id, "allow": community_nodes.recorded(inst),
+                 "live": None, "matches": False, "error": str(e)}
+    state["installed_packages"] = community_nodes.installed_packages(inst)
+    state["stack_name"] = inst["stack_name"]
+    state["domain"] = inst["domain"]
+    return state
+
+
+@app.post("/api/v1/admin/instances/{instance_id}/community-nodes",
+          dependencies=[Depends(verify_admin)])
+def admin_set_community_nodes(instance_id: int, payload: UnverifiedNodesIn):
+    """Turn the unverified-community-nodes switch on or off for ONE workspace.
+
+    Recreates that workspace's stack against the same volume (roughly 10 to 30 seconds offline;
+    workflows, credentials and history are preserved). Already-installed packages keep loading
+    either way: this gates NEW installs and updates only.
+    """
+    inst = _runner_instance_or_404(instance_id)
+    try:
+        result = community_nodes.set_enabled(inst, bool(payload.enabled))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    except Exception as e:  # noqa: BLE001
+        log.error("community nodes toggle %s: %s", instance_id, e)
+        raise HTTPException(502, f"Community-node setting change failed: {e}")
+    return {"ok": True, "instance_id": instance_id, **result}
 
 
 @app.post("/api/v1/admin/instances/{instance_id}/ai-sandbox/attach",

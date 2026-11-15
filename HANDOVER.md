@@ -516,6 +516,25 @@ Known CSS traps (already solved in the code — don't reintroduce):
 
 ## 13. Deployment (backend changes)
 
+### 0.1.104: per-workspace unverified community nodes
+
+n8n v3 ships `N8N_UNVERIFIED_PACKAGES_ENABLED=false`, so a workspace can only install packages from
+n8n's vetted registry. The admin workspaces view now carries an **Allow / Block open packages** button
+per workspace (`POST /api/v1/admin/instances/{id}/community-nodes`): it rewrites that workspace's live
+stack file, redeploys against the same volume (one brief restart, data preserved) and records the
+intent in `instances.allow_unverified_nodes`. Both compose templates default the variable to `false`,
+so a NEW workspace starts locked down. The flag gates installs and updates only: packages already
+installed keep loading either way.
+
+`scripts/reconcile_unverified_state.py` aligns the recorded column with what each running container
+actually has (run it inside the container: `docker exec -i -w /app <portal> python - --dry-run`).
+
+**Bump BOTH versions before deploying:** `backend/static/index.html` `?v=` and the image tag in
+`backend/docker-compose.yml` are asserted equal by the tests. And the build context needs
+`backend/templates/` staged into it, because the Dockerfile copies `./templates` while the templates
+live at the repo root.
+
+
 Production backend: Docker stack `n8n-portal-backend` (id 72) on the control
 host env 3, image tag in `backend/docker-compose.yml` (`n8n-portal-backend:
 0.1.24` at handover).

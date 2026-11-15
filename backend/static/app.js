@@ -55,6 +55,7 @@
     instRestarting: {},      // instanceId -> true while a restart is in flight (0.1.96)
     runnerBusy: {},          // instanceId -> "attach"|"detach" while a python-runner change runs
     sandboxBusy: {},         // instanceId -> "attach"|"detach" while an AI-sandbox change runs
+    unverifiedBusy: {},      // instanceId -> true while an unverified-nodes switch change runs
     busyModal: false         // true while a long-running action modal is open (render must not wipe it)
   };
 
@@ -1780,7 +1781,7 @@ var ICONS = {
           var attachedTag = i.managed === 0 ? ' <span class=\"status info\">Attached</span>' : "";
           var planTag = i.plan === "b" ? ' <span class=\"status info\">Plus</span>' : ' <span class=\"status neutral\">GHS 300</span>';
           return '<article class="workspace-item"><span class="workspace-logo">' + icon("workspace") + "</span>" +
-            "<div><h3>" + esc(titleCase(i.stack_name)) + " workspace" + attachedTag + planTag + updBadge(i) + updateChip(i) + runnerBadge(i) + "</h3><p>" + esc(i.domain) + "<br>Env " + esc(i.environment_name || i.environment_id) + " · Port " + esc(i.port) + (i.managed === 0 ? " · password unchanged" : "") + "</p></div>" +
+            "<div><h3>" + esc(titleCase(i.stack_name)) + " workspace" + attachedTag + planTag + updBadge(i) + updateChip(i) + runnerBadge(i) + unverifiedBadge(i) + "</h3><p>" + esc(i.domain) + "<br>Env " + esc(i.environment_name || i.environment_id) + " · Port " + esc(i.port) + (i.managed === 0 ? " · password unchanged" : "") + "</p></div>" +
             badge + '<button class="button secondary small-btn" data-action="workspace-actions" data-id="' + i.id + '" data-name="' + esc(i.stack_name) + '">Actions</button>' +
               '<div class="wi-actions">' +
               '<button class="button secondary small-btn" data-action="admin-backup" data-id="' + i.id + '">' + icon("archive") + " Back up</button>" +
@@ -1789,6 +1790,7 @@ var ICONS = {
               '<button class="button secondary small-btn" data-action="admin-switch-plan" data-id="' + i.id + '" data-plan="' + (i.plan === "b" ? "a" : "b") + '">' + icon(i.plan === "b" ? "arrow" : "spark") + (i.plan === "b" ? " Downgrade to standard" : " Upgrade to Plus") + "</button>" +
               '<button class="button secondary small-btn" data-action="runner-toggle" data-id="' + i.id + '"' + runDisabled(i) + '>' + icon(i.python_runner ? "close" : "spark") + (state.runnerBusy[i.id] ? (i.python_runner ? " Removing..." : " Attaching...") : (i.python_runner ? " Remove Python" : " Attach Python")) + "</button>" +
               '<button class="button secondary small-btn" data-action="sandbox-toggle" data-id="' + i.id + '"' + sandboxDisabled(i) + '>' + icon(i.ai_sandbox ? "close" : "spark") + (state.sandboxBusy[i.id] ? (i.ai_sandbox ? " Removing..." : " Attaching...") : (i.ai_sandbox ? " Remove AI sandbox" : " Attach AI sandbox")) + "</button>" +
+              '<button class="button secondary small-btn" data-action="unverified-toggle" data-id="' + i.id + '"' + unverifiedDisabled(i) + '>' + icon("workspace") + unverifiedLabel(i) + "</button>" +
               "</div></article>";
         }).join("") : (wsKnown
               ? '<div class="empty-state" style="min-height:200px"><div><h3>No workspaces yet</h3><p class="muted">The customer has not provisioned a workspace.</p></div></div>'
@@ -2512,6 +2514,7 @@ var ICONS = {
       (inst ? '<button class="button secondary" data-action="admin-restart" data-id="' + inst.id + '"' + (state.instRestarting[inst.id] ? " disabled" : "") + '>' + icon("refresh") + (state.instRestarting[inst.id] ? " Restarting..." : " Restart") + "</button>" : "") +
       (inst ? '<button class="button secondary" data-action="runner-toggle" data-id="' + inst.id + '"' + runDisabled(inst) + '>' + icon(inst.python_runner ? "close" : "spark") + (inst.python_runner ? " Remove Python runner" : " Attach Python runner") + "</button>" : "") +
       (inst ? '<button class="button secondary" data-action="sandbox-toggle" data-id="' + inst.id + '"' + sandboxDisabled(inst) + '>' + icon(inst.ai_sandbox ? "close" : "spark") + (inst.ai_sandbox ? " Remove AI sandbox" : " Attach AI sandbox") + "</button>" : "") +
+      (inst ? '<button class="button secondary" data-action="unverified-toggle" data-id="' + inst.id + '"' + unverifiedDisabled(inst) + '>' + icon("workspace") + (inst.allow_unverified_nodes ? " Block open packages" : " Allow open packages") + "</button>" : "") +
       "</div>");
   }
 
@@ -2945,6 +2948,74 @@ var ICONS = {
   }
   function runnerBadge(inst) {
     return (inst && inst.python_runner && !state.runnerBusy[inst.id]) ? ' <span class="status info">Python attached</span>' : "";
+  }
+  // Unverified community nodes (0.1.104). n8n v3 blocks installing any package outside its
+  // vetted registry until N8N_UNVERIFIED_PACKAGES_ENABLED is on, per workspace.
+  function unverifiedBadge(inst) {
+    return (inst && inst.allow_unverified_nodes && !state.unverifiedBusy[inst.id])
+      ? ' <span class="status info">Open packages</span>' : "";
+  }
+  function unverifiedDisabled(inst) {
+    // Same rule as the runner and sandbox: one stack mutation per workspace at a time.
+    return (inst && (state.unverifiedBusy[inst.id] || state.sandboxBusy[inst.id] ||
+                     state.runnerBusy[inst.id] || state.instUpdating[inst.id] ||
+                     state.instRestarting[inst.id])) ? " disabled" : "";
+  }
+  function unverifiedLabel(inst) {
+    if (state.unverifiedBusy[inst.id]) return " Saving...";
+    return inst.allow_unverified_nodes ? " Block open packages" : " Allow open packages";
+  }
+  function confirmUnverified(instanceId) {
+    var inst = (state.adminInstances || []).find(function (x) { return x.id === Number(instanceId); }) ||
+               findInstanceById(instanceId);
+    var wname = inst ? titleCase(inst.stack_name) : "this workspace";
+    var turningOn = !!(inst && !inst.allow_unverified_nodes);
+    if (turningOn) {
+      showModal(modalHeader("Allow unverified community nodes?") +
+        "<p>n8n 3.x only installs packages from its own vetted list. Turning this on lets the owner of " +
+        esc(wname) + " install any package from npm. No other workspace is affected.</p>" +
+        '<div class="consequence" style="background:var(--amber-100)"><strong>What this means:</strong><ul>' +
+        "<li>The workspace owner can install community nodes that n8n has not reviewed</li>" +
+        "<li>Those packages run their own code inside that workspace\u2019s container, with the workspace\u2019s network access</li>" +
+        "<li>The workspace restarts once (about 10 to 30 seconds); workflows, credentials and data are preserved</li>" +
+        "<li>Packages already installed keep working whether this is on or off</li>" +
+        "<li>Reversible at any time from this same menu</li></ul></div>" +
+        '<div class="actions end"><button class="button secondary" data-action="close-modal">Cancel</button>' +
+        '<button class="button" data-confirm-unverified="1" data-id="' + instanceId + '">Allow open packages</button></div>');
+    } else {
+      showModal(modalHeader("Block unverified community nodes?") +
+        "<p>" + esc(wname) + " goes back to n8n\u2019s default: only vetted packages can be installed.</p>" +
+        '<div class="consequence"><strong>What this means:</strong><ul>' +
+        "<li>New installs and updates are limited to n8n\u2019s vetted registry</li>" +
+        "<li>Packages already installed keep working</li>" +
+        "<li>The workspace restarts once (about 10 to 30 seconds); data is preserved</li></ul></div>" +
+        '<div class="actions end"><button class="button secondary" data-action="close-modal">Cancel</button>' +
+        '<button class="button danger" data-confirm-unverified="0" data-id="' + instanceId + '">Block open packages</button></div>');
+    }
+  }
+  function runUnverifiedToggle(instanceId, enabled) {
+    state.unverifiedBusy[instanceId] = true;
+    state.busyModal = true;
+    render();
+    showModal(modalHeader(enabled ? "Allowing unverified packages" : "Blocking unverified packages") +
+      '<div class="spinner"></div><p class="muted">Redeploying the workspace with the new setting. ' +
+      "This usually finishes in under a minute; the window updates when it does.</p>");
+    api("/admin/instances/" + instanceId + "/community-nodes",
+        { method: "POST", body: { enabled: !!enabled } }).then(function () {
+      state.busyModal = false;
+      delete state.unverifiedBusy[instanceId];
+      closeModal();
+      showToast(enabled ? "Unverified packages allowed" : "Unverified packages blocked",
+        enabled ? "This workspace can now install any community node from npm."
+                : "This workspace is back to vetted packages only. Installed nodes keep working.");
+      refreshAdminData().then(function () { render(); });
+    }).catch(function (err) {
+      state.busyModal = false;
+      delete state.unverifiedBusy[instanceId];
+      closeModal();
+      showToast("Change failed", err.message);
+      refreshAdminData().then(function () { render(); });
+    });
   }
   function confirmAttachRunner(instanceId) {
     var inst = (state.adminInstances || []).find(function (x) { return x.id === Number(instanceId); }) ||
@@ -3707,6 +3778,12 @@ var ICONS = {
         if (!sInst) { showToast("Not found", "Could not resolve this workspace."); return; }
         if (sInst.ai_sandbox) confirmDetachSandbox(sInst.id); else confirmAttachSandbox(sInst.id);
       }
+      else if (action === "unverified-toggle") {
+        var uInstU = (state.adminInstances || []).find(function (x) { return x.id === Number(act.dataset.id); }) ||
+                     findInstanceById(act.dataset.id);
+        if (!uInstU) { showToast("Not found", "Could not resolve this workspace."); return; }
+        confirmUnverified(uInstU.id);
+      }
       else if (action === "update-image-now") {
         event.preventDefault();
         if (!act.dataset.tag) { showToast("Update n8n", "No target version."); return; }
@@ -3978,6 +4055,12 @@ var ICONS = {
       if (cSDetach) {
         closeModal();
         runSandboxToggle(Number(cSDetach.dataset.confirmSandboxDetach), "detach");
+      }
+
+      var cUnv = event.target.closest("[data-confirm-unverified]");
+      if (cUnv) {
+        closeModal();
+        runUnverifiedToggle(Number(cUnv.dataset.id), cUnv.dataset.confirmUnverified === "1");
       }
 
       var cImp = event.target.closest("[data-confirm-impersonate]");

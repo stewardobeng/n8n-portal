@@ -3,7 +3,7 @@
 
 services:
   n8n-portal-backend:
-    image: n8n-portal-backend:0.1.103
+    image: n8n-portal-backend:0.1.104
     restart: unless-stopped
     ports:
       - "127.0.0.1:8788:8000"   # loopback-only binding (2026-09-03): NPM reaches us over my-main-net; no public exposure
@@ -71,6 +71,15 @@ services:
       # 0.1.95: budget when the update includes a first-time image download (~1.8 GB), so a
       # slow registry cannot be mistaken for a failed update (pulls here measure 72-91s).
       - UPDATE_VERIFY_TIMEOUT_PULL_SECONDS=${UPDATE_VERIFY_TIMEOUT_PULL_SECONDS:-1800}
+      # 0.1.103: shared n8n AI sandbox (n8n-sandbox provider). One service for the whole fleet;
+      # each attached workspace gets its own tenant key. The admin key is supplied at deploy time.
+      - AI_SANDBOX_URL=${AI_SANDBOX_URL:-https://sandbox.steprotech.com}
+      - AI_SANDBOX_SEARCH_URL=${AI_SANDBOX_SEARCH_URL:-https://sandbox-search.steprotech.com}
+      - AI_SANDBOX_ADMIN_KEY=${AI_SANDBOX_ADMIN_KEY:-}
+      # Deliberately empty: users bring their own model. Set these to inject a fleet-wide one later.
+      - AI_SANDBOX_MODEL_API_KEY=${AI_SANDBOX_MODEL_API_KEY:-}
+      - AI_SANDBOX_MODEL=${AI_SANDBOX_MODEL:-}
+      - AI_SANDBOX_MODEL_URL=${AI_SANDBOX_MODEL_URL:-}
     volumes:
       - portal_data:/data
     extra_hosts:

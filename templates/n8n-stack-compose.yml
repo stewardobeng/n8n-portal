@@ -60,6 +60,11 @@ services:
       # Task runners — keep enabled for modern n8n
       - N8N_RUNNERS_ENABLED=true
 
+      # Unverified community nodes. n8n v3 defaults this to false inside the image, which
+      # blocks any install outside n8n's vetted registry. The portal sets it per workspace
+      # (admin toggle); default false here so a new workspace starts locked down.
+      - N8N_UNVERIFIED_PACKAGES_ENABLED=${N8N_UNVERIFIED_PACKAGES_ENABLED:-false}
+
       # SMTP for invites and password reset emails
       - N8N_EMAIL_MODE=${N8N_EMAIL_MODE}
       - N8N_SMTP_HOST=${N8N_SMTP_HOST}
