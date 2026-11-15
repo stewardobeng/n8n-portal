@@ -222,6 +222,13 @@ def init_db(db_path: str | None = None) -> None:
             cur.execute("ALTER TABLE instances ADD COLUMN ai_sandbox INTEGER NOT NULL DEFAULT 0")
         if "ai_sandbox_tenant_id" not in ic3:
             cur.execute("ALTER TABLE instances ADD COLUMN ai_sandbox_tenant_id TEXT DEFAULT ''")
+        # 0.1.106: WHICH registered sandbox server this workspace was attached to. 0 = the legacy
+        # single service (AI_SANDBOX_URL) or none. Recorded so a detach deletes the tenant on the
+        # server it was minted on, never on whichever server happens to be first in the list.
+        if "ai_sandbox_server_id" not in ic3:
+            cur.execute("ALTER TABLE instances ADD COLUMN ai_sandbox_server_id INTEGER NOT NULL DEFAULT 0")
+        if "ai_sandbox_server_name" not in ic3:
+            cur.execute("ALTER TABLE instances ADD COLUMN ai_sandbox_server_name TEXT DEFAULT ''")
         try:
             cur.execute("ALTER TABLE instances ADD COLUMN plan TEXT NOT NULL DEFAULT 'a'")
         except sqlite3.OperationalError:

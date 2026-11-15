@@ -92,6 +92,14 @@ class Settings:
     ai_sandbox_model: str = os.getenv("AI_SANDBOX_MODEL", "").strip()
     ai_sandbox_model_url: str = os.getenv("AI_SANDBOX_MODEL_URL", "").strip()
 
+    # --- sandbox SERVER REGISTRY (0.1.106) ------------------------------------------------------
+    # The sandbox admin portal keeps the fleet's sandbox servers (URLs + their admin keys, encrypted)
+    # and can mint a tenant on any of them. With this configured, an attach PICKS a server and this
+    # portal never holds a sandbox admin key; servers added to the registry appear here on the next
+    # page load, with no code change. Empty = legacy single-service behaviour via AI_SANDBOX_URL.
+    sandbox_admin_url: str = os.getenv("SANDBOX_ADMIN_URL", "").strip().rstrip("/")
+    sandbox_admin_api_token: str = os.getenv("SANDBOX_ADMIN_API_TOKEN", "").strip()
+
     data_dir: str = "/data"
     backup_dir: str = os.getenv("BACKUP_DIR", "/data/backups")
 

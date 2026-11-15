@@ -3,7 +3,7 @@
 
 services:
   n8n-portal-backend:
-    image: n8n-portal-backend:0.1.105
+    image: n8n-portal-backend:0.1.108
     restart: unless-stopped
     ports:
       - "127.0.0.1:8788:8000"   # loopback-only binding (2026-09-03): NPM reaches us over my-main-net; no public exposure
@@ -76,6 +76,11 @@ services:
       - AI_SANDBOX_URL=${AI_SANDBOX_URL:-https://sandbox.steprotech.com}
       - AI_SANDBOX_SEARCH_URL=${AI_SANDBOX_SEARCH_URL:-https://sandbox-search.steprotech.com}
       - AI_SANDBOX_ADMIN_KEY=${AI_SANDBOX_ADMIN_KEY:-}
+      # 0.1.108: sandbox SERVER REGISTRY. The portal asks the sandbox admin portal which servers
+      # exist and mints the tenant on the one chosen for the workspace, so it holds no sandbox
+      # admin key itself. Empty URL keeps the legacy single-service behaviour.
+      - SANDBOX_ADMIN_URL=${SANDBOX_ADMIN_URL:-}
+      - SANDBOX_ADMIN_API_TOKEN=${SANDBOX_ADMIN_API_TOKEN:-}
       # Deliberately empty: users bring their own model. Set these to inject a fleet-wide one later.
       - AI_SANDBOX_MODEL_API_KEY=${AI_SANDBOX_MODEL_API_KEY:-}
       - AI_SANDBOX_MODEL=${AI_SANDBOX_MODEL:-}

@@ -248,6 +248,8 @@ class InstanceStatusOut(BaseModel):
     image: str = ""
     python_runner: int = 0
     ai_sandbox: int = 0   # 0.1.103: shared n8n AI sandbox attached to this workspace
+    ai_sandbox_server_id: int = 0        # 0.1.106: which registered sandbox server
+    ai_sandbox_server_name: str = ""     # its human name, for the UI
     allow_unverified_nodes: int = 0   # 0.1.104: recorded intent for the unverified-nodes switch
     plan: str = "a"   # this workspace's package: a GHS 300 | b GHS 500 Plus (0.1.70)
     error: Optional[str]
@@ -436,6 +438,8 @@ def _instance_to_out(i) -> InstanceStatusOut:
         image=_row_get(i, "image", ""),
         python_runner=_row_get(i, "python_runner", 0),
         ai_sandbox=_row_get(i, "ai_sandbox", 0),
+        ai_sandbox_server_id=_row_get(i, "ai_sandbox_server_id", 0),
+        ai_sandbox_server_name=_row_get(i, "ai_sandbox_server_name", "") or "",
         allow_unverified_nodes=_row_get(i, "allow_unverified_nodes", 0),
         plan=_row_get(i, "plan", "a") or "a",
         created_at=i["created_at"],
@@ -2755,6 +2759,16 @@ class RunnerAttachIn(BaseModel):
     pass
 
 
+class SandboxAttachIn(BaseModel):
+    """Which registered sandbox server this workspace should use (0.1.106).
+
+    Optional so an older client keeps working: 0 means "the portal's own single service", which is
+    the legacy path. With the server registry configured, the service layer refuses 0 and names the
+    reason, so an attach can never silently land on the wrong server.
+    """
+    server_id: int = 0
+
+
 class UnverifiedNodesIn(BaseModel):
     """Per-workspace switch for unverified community nodes (0.1.104)."""
     enabled: bool
@@ -2849,7 +2863,7 @@ def admin_set_community_nodes(instance_id: int, payload: UnverifiedNodesIn):
 
 @app.post("/api/v1/admin/instances/{instance_id}/ai-sandbox/attach",
           dependencies=[Depends(verify_admin)])
-def admin_attach_ai_sandbox(instance_id: int):
+def admin_attach_ai_sandbox(instance_id: int, payload: SandboxAttachIn = None):
     """Give ONE workspace the shared n8n AI sandbox (n8n-sandbox provider, admin opt-in).
 
     Creates a sandbox tenant key for this workspace only, writes the four sandbox env vars plus the
@@ -2857,8 +2871,9 @@ def admin_attach_ai_sandbox(instance_id: int):
     The user still picks their own model in their instance's Assistant settings. Rollback = detach.
     """
     inst = _runner_instance_or_404(instance_id)
+    server_id = int(payload.server_id) if payload else 0
     try:
-        result = ai_sandbox.attach(inst)
+        result = ai_sandbox.attach(inst, server_id=server_id)
     except ValueError as e:
         raise HTTPException(422, str(e))
     except ai_sandbox.SandboxError as e:
@@ -2897,6 +2912,21 @@ def admin_ai_sandbox_status(instance_id: int):
 def admin_ai_sandbox_service():
     """Health of the shared sandbox service, so the admin UI can warn before an attach."""
     return ai_sandbox.service_health()
+
+
+@app.get("/api/v1/admin/ai-sandbox/servers", dependencies=[Depends(verify_admin)])
+def admin_ai_sandbox_servers():
+    """Sandbox servers a workspace can be attached to (0.1.106).
+
+    Read live from the sandbox admin portal on every call, so a server registered there is offered
+    here immediately and no list can go stale. Without the registry configured this answers the
+    legacy single service (or nothing).
+    """
+    try:
+        return ai_sandbox.list_servers()
+    except ai_sandbox.SandboxError as e:
+        log.warning("sandbox server list failed: %s", e)
+        raise HTTPException(502, f"Could not read the sandbox server list: {e}")
 
 
 @app.get("/api/v1/admin/instances", dependencies=[Depends(verify_admin)])

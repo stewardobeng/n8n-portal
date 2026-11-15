@@ -25,3 +25,20 @@ def _disable_rate_limiter_for_tests():
     yield
     sc.RATE_LIMIT_ENABLED = True
     sc._RATE.clear()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_sandbox_registry():
+    """Never let the operator's environment decide what the suite tests.
+
+    `SANDBOX_ADMIN_URL` / `SANDBOX_ADMIN_API_TOKEN` switch the AI-sandbox attach from the legacy
+    single-service path to the server registry. A developer (or a deploy shell) with those exported
+    would otherwise see the legacy tests fail with "choose a sandbox server", which is a property of
+    the shell, not of the code. Tests that need the registry set it themselves through monkeypatch.
+    """
+    from app.config import settings
+    saved = (settings.sandbox_admin_url, settings.sandbox_admin_api_token)
+    settings.sandbox_admin_url = ""
+    settings.sandbox_admin_api_token = ""
+    yield
+    settings.sandbox_admin_url, settings.sandbox_admin_api_token = saved

@@ -1781,7 +1781,7 @@ var ICONS = {
           var attachedTag = i.managed === 0 ? ' <span class=\"status info\">Attached</span>' : "";
           var planTag = i.plan === "b" ? ' <span class=\"status info\">Plus</span>' : ' <span class=\"status neutral\">GHS 300</span>';
           return '<article class="workspace-item"><span class="workspace-logo">' + icon("workspace") + "</span>" +
-            "<div><h3>" + esc(titleCase(i.stack_name)) + " workspace" + attachedTag + planTag + updBadge(i) + updateChip(i) + runnerBadge(i) + unverifiedBadge(i) + "</h3><p>" + esc(i.domain) + "<br>Env " + esc(i.environment_name || i.environment_id) + " · Port " + esc(i.port) + (i.managed === 0 ? " · password unchanged" : "") + "</p></div>" +
+            "<div><h3>" + esc(titleCase(i.stack_name)) + " workspace" + attachedTag + planTag + updBadge(i) + updateChip(i) + runnerBadge(i) + sandboxServerBadge(i) + unverifiedBadge(i) + "</h3><p>" + esc(i.domain) + "<br>Env " + esc(i.environment_name || i.environment_id) + " · Port " + esc(i.port) + (i.managed === 0 ? " · password unchanged" : "") + "</p></div>" +
             badge + '<button class="button secondary small-btn" data-action="workspace-actions" data-id="' + i.id + '" data-name="' + esc(i.stack_name) + '">Actions</button>' +
               "</article>";
         }).join("") : (wsKnown
@@ -2939,6 +2939,11 @@ var ICONS = {
     // image update runs on the same workspace, and vice versa.
     return (inst && (state.runnerBusy[inst.id] || state.instUpdating[inst.id])) ? " disabled" : "";
   }
+  function sandboxServerBadge(inst) {
+    // A workspace keeps the server it was attached to, so name it (0.1.106).
+    if (!inst || !inst.ai_sandbox || !inst.ai_sandbox_server_name) return "";
+    return ' <span class="status neutral">' + esc(inst.ai_sandbox_server_name) + "</span>";
+  }
   function runnerBadge(inst) {
     return (inst && inst.python_runner && !state.runnerBusy[inst.id]) ? ' <span class="status info">Python attached</span>' : "";
   }
@@ -3044,19 +3049,47 @@ var ICONS = {
                      state.instUpdating[inst.id] || state.instRestarting[inst.id])) ? " disabled" : "";
   }
   function confirmAttachSandbox(instanceId) {
+    // 0.1.106: a workspace can be attached to ANY registered sandbox server, so the dialog asks
+    // WHICH one. The list is read live from the sandbox admin portal, so a server added there
+    // appears here without a code change.
     var inst = (state.adminInstances || []).find(function (x) { return x.id === Number(instanceId); }) ||
                findInstanceById(instanceId);
     var wname = inst ? titleCase(inst.stack_name) : "this workspace";
-    showModal(modalHeader("Attach AI sandbox?") +
-      "<p>This gives " + esc(wname) + " access to the shared n8n Assistant sandbox. No other workspace is affected.</p>" +
-      '<div class="consequence"><strong>This action will:</strong><ul>' +
-      "<li>Create a sandbox key used only by this workspace, so removing it later cannot affect anyone else</li>" +
-      "<li>Restart the workspace; it is back in a few minutes and all workflows and data are preserved</li>" +
-      "<li>Turn on the Assistant sandbox and the shared web search for this workspace</li>" +
-      "<li>Leave the model choice to the user, who adds their own key in the Assistant settings</li>" +
-      "<li>Stay removable at any time from this same menu</li></ul></div>" +
-      '<div class="actions end"><button class="button secondary" data-action="close-modal">Cancel</button>' +
-      '<button class="button" data-confirm-sandbox-attach="' + instanceId + '">Attach sandbox</button></div>');
+    showModal(modalHeader("Attach AI sandbox?") + '<div class="spinner"></div>' +
+      '<p class="muted">Reading the sandbox server list...</p>');
+    api("/admin/ai-sandbox/servers").then(function (d) {
+      var servers = (d && d.servers) || [];
+      var registry = (d && d.registry) || {};
+      if (!servers.length) {
+        showModal(modalHeader("No sandbox server") +
+          "<p>No sandbox server is registered, so there is nothing to attach " + esc(wname) + " to.</p>" +
+          '<div class="actions end"><button class="button secondary" data-action="close-modal">Close</button></div>');
+        return;
+      }
+      var picker = "";
+      if (registry.configured) {
+        picker = '<div class="field"><label for="sandbox-server">Sandbox server</label>' +
+          '<select id="sandbox-server" name="sandbox-server">' +
+          servers.map(function (s) {
+            return '<option value="' + s.id + '">' + esc(s.name) + " \u2014 " + esc(s.service_url) + "</option>";
+          }).join("") + "</select></div>";
+      }
+      showModal(modalHeader("Attach AI sandbox?") +
+        "<p>This gives " + esc(wname) + " access to one sandbox server. No other workspace is affected.</p>" +
+        picker +
+        '<div class="consequence"><strong>This action will:</strong><ul>' +
+        "<li>Create a sandbox key for this workspace only, on the server you choose</li>" +
+        "<li>Restart the workspace; it is back in a few minutes and all workflows and data are preserved</li>" +
+        "<li>Turn on the Assistant sandbox and the shared web search for this workspace</li>" +
+        "<li>Leave the model choice to the user, who adds their own key in the Assistant settings</li>" +
+        "<li>Stay removable at any time from this same menu</li></ul></div>" +
+        '<div class="actions end"><button class="button secondary" data-action="close-modal">Cancel</button>' +
+        '<button class="button" data-confirm-sandbox-attach="' + instanceId + '">Attach sandbox</button></div>');
+    }).catch(function (err) {
+      showModal(modalHeader("Could not read the sandbox servers") +
+        "<p>" + esc(err.message) + "</p>" +
+        '<div class="actions end"><button class="button secondary" data-action="close-modal">Close</button></div>');
+    });
   }
   function confirmDetachSandbox(instanceId) {
     var inst = (state.adminInstances || []).find(function (x) { return x.id === Number(instanceId); }) ||
@@ -3071,14 +3104,16 @@ var ICONS = {
       '<div class="actions end"><button class="button secondary" data-action="close-modal">Cancel</button>' +
       '<button class="button danger" data-confirm-sandbox-detach="' + instanceId + '">Remove sandbox</button></div>');
   }
-  function runSandboxToggle(instanceId, mode) {
+  function runSandboxToggle(instanceId, mode, serverId) {
     var attaching = mode === "attach";
     state.sandboxBusy[instanceId] = mode;
     state.busyModal = true;
     render();
     showModal(modalHeader(attaching ? "Attaching AI sandbox" : "Removing AI sandbox") + '<div class="spinner"></div>' +
       '<p class="muted">Recreating the workspace ' + (attaching ? "with" : "without") + ' the sandbox settings. This can take a few minutes; the window updates when it finishes.</p>');
-    api("/admin/instances/" + instanceId + "/ai-sandbox/" + mode, { method: "POST" }).then(function () {
+    var opts = { method: "POST" };
+    if (attaching) opts.body = { server_id: Number(serverId) || 0 };
+    api("/admin/instances/" + instanceId + "/ai-sandbox/" + mode, opts).then(function () {
       state.busyModal = false;
       delete state.sandboxBusy[instanceId];
       closeModal();
@@ -4040,8 +4075,10 @@ var ICONS = {
 
       var cSAttach = event.target.closest("[data-confirm-sandbox-attach]");
       if (cSAttach) {
+        var pickEl = document.getElementById("sandbox-server");
+        var pickedServer = pickEl ? Number(pickEl.value) : 0;
         closeModal();
-        runSandboxToggle(Number(cSAttach.dataset.confirmSandboxAttach), "attach");
+        runSandboxToggle(Number(cSAttach.dataset.confirmSandboxAttach), "attach", pickedServer);
       }
 
       var cSDetach = event.target.closest("[data-confirm-sandbox-detach]");
