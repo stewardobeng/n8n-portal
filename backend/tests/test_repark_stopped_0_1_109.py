@@ -148,3 +148,27 @@ def test_unverified_workspace_is_left_alone(q_db, monkeypatch):
     assert res["ok"] is False
     assert res.get("unverified") is True
     assert calls["stopped_stacks"] == [], "never touch a workspace we could not read"
+
+
+# ---- 5. an "already current" update heals a stale stored image ----------------
+
+def test_already_current_heals_a_stale_row_image(q_db, monkeypatch):
+    """The row must not keep a tag the container does not have."""
+    from app.services import backup_ops
+    from app.services.portainer_client import PortainerClient
+
+    aid = _account("heal@steprotech.com", "heal")
+    iid = _inst(aid, "running", name="healme", stack_id=28)
+    db.update_instance(iid, image="n8nio/n8n:3.4.2")   # stale, the container runs 3.4.3
+
+    monkeypatch.setattr(backup_ops, "current_image", lambda inst: "n8nio/n8n:3.4.3")
+    monkeypatch.setattr(backup_ops, "current_version",
+                        lambda inst, allow_exec=True: {"version": "3.4.3", "source": "image-label"})
+    monkeypatch.setattr(PortainerClient, "stop_stack",
+                        lambda self, s, e: (_ for _ in ()).throw(AssertionError("must not stop")))
+
+    qid = _queue(iid, monkeypatch)
+    res = uq.process_row(qid)
+
+    assert res == {"ok": True, "note": "already current"}
+    assert db.get_instance(iid)["image"] == "n8nio/n8n:3.4.3", "the stale row image must be healed"

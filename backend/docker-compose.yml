@@ -3,7 +3,7 @@
 
 services:
   n8n-portal-backend:
-    image: n8n-portal-backend:0.1.109
+    image: n8n-portal-backend:0.1.110
     restart: unless-stopped
     ports:
       - "127.0.0.1:8788:8000"   # loopback-only binding (2026-09-03): NPM reaches us over my-main-net; no public exposure
@@ -80,7 +80,9 @@ services:
       # exist and mints the tenant on the one chosen for the workspace, so it holds no sandbox
       # admin key itself. Empty URL keeps the legacy single-service behaviour.
       # (0.1.109: the update dispatcher stops a workspace again when it was stopped before the
-      # update; changing the image redeploys the stack and used to leave it running.)
+      # update; changing the image redeploys the stack and used to leave it running.
+      # 0.1.110: an "already current" update now heals a stored image tag that disagrees with
+      # the live container, so the row cannot keep claiming a version the host does not run.)
       - SANDBOX_ADMIN_URL=${SANDBOX_ADMIN_URL:-}
       - SANDBOX_ADMIN_API_TOKEN=${SANDBOX_ADMIN_API_TOKEN:-}
       # Deliberately empty: users bring their own model. Set these to inject a fleet-wide one later.

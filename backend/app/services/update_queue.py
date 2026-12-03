@@ -782,6 +782,7 @@ def process_row(qid: int) -> dict:
     # quietly starts serving and eats memory (Steward 2026-12-03). Remember the state
     # we found it in, then park it again once the update is verified.
     was_stopped = str(_row_get(inst, "status", "") or "") == "stopped"
+    inst_id = int(inst["id"])
 
     from_image = ""
     from_version = ""
@@ -794,6 +795,13 @@ def process_row(qid: int) -> dict:
     target_image = row["target_image"]
     target_version = row["target_version"] or tag_to_version(target_image)
     if from_image and from_image == target_image and from_version == target_version:
+        # The workspace is already where it was asked to be. Heal the row if it disagrees
+        # with the live image: a stale stored tag is what makes the admin page, later
+        # comparisons and any hand audit contradict the host (found 2026-12-03).
+        if (str(_row_get(inst, "image", "") or "")) != from_image:
+            db.update_instance(inst_id, image=from_image)
+            log.info("healed %s row image to %s (already current)",
+                     _row_get(inst, "stack_name", "?"), from_image)
         _finish_row(qid, "done", note="already on " + target_version, result_version=target_version,
                     from_image=from_image, from_version=from_version)
         return {"ok": True, "note": "already current"}
