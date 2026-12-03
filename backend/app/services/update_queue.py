@@ -777,6 +777,12 @@ def process_row(qid: int) -> dict:
         _finish_row(qid, "skipped", note=reason)
         return {"ok": False, "skipped": reason}
 
+    # An image change redeploys the stack, which STARTS the container. A workspace the
+    # portal reports as stopped has to come back stopped, or a parked legacy workspace
+    # quietly starts serving and eats memory (Steward 2026-12-03). Remember the state
+    # we found it in, then park it again once the update is verified.
+    was_stopped = str(_row_get(inst, "status", "") or "") == "stopped"
+
     from_image = ""
     from_version = ""
     try:
@@ -820,13 +826,23 @@ def process_row(qid: int) -> dict:
                         from_image=from_image, from_version=from_version)
             return {"ok": False, "error": detail, "rolled_back": False, "unverified": True}
         rolled = _rollback(inst, from_image)
+        parked = _repark_stopped(inst) if was_stopped else False
         _finish_row(qid, "failed",
                     error=detail[:400] + (" | rolled back to " + (from_version or from_image) if rolled
                                           else " | rollback also failed, this workspace needs attention"),
-                    note="verification failed", from_image=from_image, from_version=from_version)
+                    note="verification failed" + (" | stopped again (it was stopped before the update)"
+                                                  if parked else ""),
+                    from_image=from_image, from_version=from_version)
         return {"ok": False, "error": detail, "rolled_back": rolled}
 
-    _finish_row(qid, "done", note=detail, result_version=result_version,
+    parked = _repark_stopped(inst) if was_stopped else False
+    if was_stopped and not parked:
+        note = detail + " | it was stopped before the update but could not be stopped again, check it"
+    elif parked:
+        note = detail + " | stopped again (it was stopped before the update)"
+    else:
+        note = detail
+    _finish_row(qid, "done", note=note, result_version=result_version,
                 from_image=from_image, from_version=from_version)
     if row["requested_by"] == "customer":
         _email_customer_done(row, inst, from_version, result_version, detail)
@@ -914,6 +930,33 @@ def _rollback(inst, from_image: str) -> bool:
         return True
     except Exception as e:  # noqa: BLE001
         log.error("rollback to %s failed for %s: %s", from_image, inst["stack_name"], e)
+        return False
+
+
+def _repark_stopped(inst) -> bool:
+    """Stop a workspace again after an update, because it was stopped when it began.
+
+    Rewriting the image redeploys the stack, and Portainer starts the containers as
+    part of that. For a workspace the portal reports as `stopped` (a parked legacy
+    workspace, or one the admin switched off) the update must not leave it serving:
+    it silently consumes memory and the row disagrees with the host (2026-12-03).
+    """
+    name = _row_get(inst, "stack_name", "?")
+    try:
+        from .portainer_client import PortainerClient
+        pc = PortainerClient()
+        env = int(inst["environment_id"])
+        if int(_row_get(inst, "managed", 1) or 0) == 0:
+            resolved = backup_ops.resolve_container(inst, require_running=False)
+            if resolved:
+                pc.stop_container(resolved[0], resolved[1])
+        else:
+            pc.stop_stack(int(inst["stack_id"]), env)
+        db.update_instance(int(inst["id"]), status="stopped")
+        log.info("re-parked %s after its update (it was stopped before)", name)
+        return True
+    except Exception as e:  # noqa: BLE001 - never turn a good update into a failure
+        log.error("could not stop %s again after its update: %s", name, e)
         return False
 
 
