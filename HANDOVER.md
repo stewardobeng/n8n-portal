@@ -516,6 +516,33 @@ Known CSS traps (already solved in the code — don't reintroduce):
 
 ## 13. Deployment (backend changes)
 
+### 0.1.106-0.1.108: a workspace can attach to ANY registered sandbox server
+
+The sandbox admin portal (`https://sandbox-admin.steprotech.com`) is the registry of sandbox servers:
+it holds each server's service URL, search URL and admin key (encrypted). The n8n portal now asks it
+for two things instead of relying on one `AI_SANDBOX_URL`:
+
+- `GET /api/v1/admin/ai-sandbox/servers` (portal route) reads the registry live, so a server added
+  there appears in the attach dialog on the next page load with no code change
+- choosing a server in that dialog makes this portal ask the registry to mint the tenant on that
+  server; the n8n portal therefore stores NO sandbox admin key
+
+Consequences to know:
+
+- `instances.ai_sandbox_server_id` / `ai_sandbox_server_name` record WHICH server a workspace uses, so
+  a detach deletes the tenant on that server and never on another
+- `SANDBOX_ADMIN_URL` and `SANDBOX_ADMIN_API_TOKEN` (both in the stack env, the token arriving as a
+  0400 file in `update-backend-stack.sh`, never on a command line) switch the behaviour on. Leave them
+  empty and the original single-service path runs unchanged
+- the registry's machine token is `SA_API_TOKEN` in the sandbox admin portal's `.env`; unset means the
+  whole machine surface answers 401 (fail closed)
+- a failed stack PUT during an attach leaves no orphan tenant: it is deleted on the server it was
+  minted on
+
+Registering a new sandbox server is a UI action in the sandbox admin portal, and that is the whole
+integration: nothing here needs a deploy.
+
+
 ### 0.1.104: per-workspace unverified community nodes
 
 n8n v3 ships `N8N_UNVERIFIED_PACKAGES_ENABLED=false`, so a workspace can only install packages from
